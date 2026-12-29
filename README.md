@@ -55,3 +55,43 @@ After setting the variable, you can run the deployment with the Sepolia network:
 ```shell
 npx hardhat ignition deploy --network sepolia ignition/modules/Counter.ts
 ```
+
+## Frontend (`frontend/`)
+
+A monochrome React + Vite + Viem dashboard for `contracts/THE_EGG.sol` is located in `frontend/`.
+
+### Installation
+
+```shell
+cd frontend
+npm install
+```
+
+### Configuration
+
+Copy `frontend/.env.example` to `frontend/.env` and set your target deployment values:
+
+```env
+VITE_CONTRACT_ADDRESS=0x5FbDB2315678afecb367f032d93F642f64180aa3
+VITE_CHAIN_ID=31337
+VITE_RPC_URL=http://127.0.0.1:8545
+VITE_BLOCK_EXPLORER_URL=
+```
+
+- Do **not** place private keys, seed phrases, or `SEPOLIA_PRIVATE_KEY` in `frontend/.env`.
+- If `VITE_CONTRACT_ADDRESS` is omitted on Hardhat local chain `31337`, the frontend defaults to the local Ignition deployment address in `ignition/deployments/chain-31337/deployed_addresses.json`.
+
+### Running the Frontend
+
+```shell
+cd frontend
+npm run dev
+```
+
+### Production Build & Lint
+
+```shell
+cd frontend
+npm run lint
+npm run build
+```

@@ -11,8 +11,13 @@ function App() {
     hasMetaMask,
     account,
     chainName,
+    networkSupported,
+    targetChainId,
     contractAddress,
+    hasValidAddress,
+    blockExplorerUrl,
     isConnecting,
+    isSwitchingNetwork,
     isLoadingData,
     error,
     clearError,
@@ -21,6 +26,7 @@ function App() {
     txState,
     resetTxState,
     connectWallet,
+    switchNetwork,
     disconnectWallet,
     refreshData,
     mintEgg,
@@ -41,17 +47,18 @@ function App() {
       <main className="main-container">
         <section className="hero-header">
           <span className="eyebrow">MONOCHROME ERC-20 DASHBOARD</span>
-          <h1>THE EGG</h1>
+          <h1>{tokenData.name || 'THE EGG'}</h1>
           <p className="hero-subtitle">
-            Fixed-supply ERC-20 token capped at 6 EGG. Connect MetaMask to
-            inspect live on-chain supply and mint.
+            Fixed-supply ERC-20 token capped at {tokenData.formattedMaxEggs}{' '}
+            {tokenData.symbol || 'EGG'}. Connect MetaMask to inspect live
+            on-chain supply and mint.
           </p>
         </section>
 
         <ErrorBanner message={error} onDismiss={clearError} />
 
         <StatsGrid
-          isConnected={Boolean(account)}
+          isConnected={Boolean(account) && networkSupported}
           isLoading={isLoadingData}
           tokenData={tokenData}
         />
@@ -60,17 +67,27 @@ function App() {
           <MintCard
             hasMetaMask={hasMetaMask}
             account={account}
+            networkSupported={networkSupported}
+            targetChainId={targetChainId}
             contractAddress={contractAddress}
+            hasValidAddress={hasValidAddress}
+            blockExplorerUrl={blockExplorerUrl}
             isOwner={isOwner}
             isLoadingData={isLoadingData}
             isConnecting={isConnecting}
+            isSwitchingNetwork={isSwitchingNetwork}
             tokenData={tokenData}
             txStatus={txState.status}
             onConnect={connectWallet}
+            onSwitchNetwork={switchNetwork}
             onMint={mintEgg}
           />
 
-          <TransactionStatus txState={txState} onReset={resetTxState} />
+          <TransactionStatus
+            txState={txState}
+            blockExplorerUrl={blockExplorerUrl}
+            onReset={resetTxState}
+          />
         </div>
       </main>
     </div>

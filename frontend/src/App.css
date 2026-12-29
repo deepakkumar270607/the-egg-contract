@@ -445,6 +445,38 @@
   text-align: right;
 }
 
+.meta-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-primary);
+  text-decoration: none;
+  overflow: hidden;
+  min-width: 0;
+}
+
+.meta-link code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.meta-link:hover {
+  text-decoration: underline;
+}
+
+.unauthorized-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background-color: var(--bg);
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
 /* Transaction Status */
 .tx-header {
   display: flex;

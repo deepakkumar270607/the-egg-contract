@@ -1,17 +1,51 @@
+import { isAddress } from 'viem';
 import { hardhat, sepolia } from 'viem/chains';
+import THE_EGG_ABI from '../abi/THE_EGG.json';
+
+export { THE_EGG_ABI };
 
 /**
- * Default deployed address from Ignition local deployment (chain-31337).
- * Override with VITE_CONTRACT_ADDRESS in frontend/.env for other networks.
+ * Local Ignition deployment address from ignition/deployments/chain-31337/deployed_addresses.json.
+ * Only used as a default when operating on chain 31337 without VITE_CONTRACT_ADDRESS.
  */
-export const DEFAULT_CONTRACT_ADDRESS =
-  import.meta.env.VITE_CONTRACT_ADDRESS ||
-  '0x5FbDB2315678afecb367f032d93F642f64180aa3';
+const IGNITION_LOCAL_ADDRESS = '0x5FbDB2315678afecb367f032d93F642f64180aa3';
+
+const ENV_CONTRACT_ADDRESS = import.meta.env.VITE_CONTRACT_ADDRESS?.trim() || '';
+const ENV_CHAIN_ID_RAW = import.meta.env.VITE_CHAIN_ID?.trim() || '';
+export const RPC_URL = import.meta.env.VITE_RPC_URL?.trim() || '';
+export const BLOCK_EXPLORER_URL =
+  import.meta.env.VITE_BLOCK_EXPLORER_URL?.trim().replace(/\/+$/, '') || '';
+
+export const EXPECTED_CHAIN_ID = ENV_CHAIN_ID_RAW
+  ? Number(ENV_CHAIN_ID_RAW)
+  : null;
 
 export const SUPPORTED_CHAINS = {
   [hardhat.id]: hardhat,
   [sepolia.id]: sepolia,
 };
+
+export function resolveContractAddress(chainId) {
+  if (ENV_CONTRACT_ADDRESS) {
+    return ENV_CONTRACT_ADDRESS;
+  }
+  if (chainId === hardhat.id) {
+    return IGNITION_LOCAL_ADDRESS;
+  }
+  return '';
+}
+
+export function isValidContractAddress(address) {
+  return Boolean(address && isAddress(address));
+}
+
+export function isSupportedChain(chainId) {
+  if (!chainId) return false;
+  if (EXPECTED_CHAIN_ID) {
+    return chainId === EXPECTED_CHAIN_ID;
+  }
+  return Boolean(SUPPORTED_CHAINS[chainId]);
+}
 
 export function getChainConfig(chainId) {
   if (!chainId) return null;
@@ -22,83 +56,10 @@ export function getChainConfig(chainId) {
     id: chainId,
     name: `Chain ${chainId}`,
     nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 },
-    rpcUrls: { default: { http: [] } },
+    rpcUrls: { default: { http: RPC_URL ? [RPC_URL] : [] } },
   };
 }
 
-/**
- * Minimal ABI matching contracts/THE_EGG.sol (ERC20 + Ownable + MAX_EGGS + mintEgg).
- */
-export const THE_EGG_ABI = [
-  {
-    inputs: [],
-    name: 'MAX_EGGS',
-    outputs: [{ internalType: 'uint256', name: '', type: 'uint256' }],
-    stateMutability: 'view',
-    type: 'function',
-  },
-  {
-    inputs: [],
-    name: 'name',
-    outputs: [{ internalType: 'string', name: '', type: 'string' }],
-    stateMutability: 'view',
-    type: 'function',
-  },
-  {
-    inputs: [],
-    name: 'symbol',
-    outputs: [{ internalType: 'string', name: '', type: 'string' }],
-    stateMutability: 'view',
-    type: 'function',
-  },
-  {
-    inputs: [],
-    name: 'decimals',
-    outputs: [{ internalType: 'uint8', name: '', type: 'uint8' }],
-    stateMutability: 'view',
-    type: 'function',
-  },
-  {
-    inputs: [],
-    name: 'totalSupply',
-    outputs: [{ internalType: 'uint256', name: '', type: 'uint256' }],
-    stateMutability: 'view',
-    type: 'function',
-  },
-  {
-    inputs: [{ internalType: 'address', name: 'account', type: 'address' }],
-    name: 'balanceOf',
-    outputs: [{ internalType: 'uint256', name: '', type: 'uint256' }],
-    stateMutability: 'view',
-    type: 'function',
-  },
-  {
-    inputs: [],
-    name: 'owner',
-    outputs: [{ internalType: 'address', name: '', type: 'address' }],
-    stateMutability: 'view',
-    type: 'function',
-  },
-  {
-    inputs: [],
-    name: 'mintEgg',
-    outputs: [],
-    stateMutability: 'nonpayable',
-    type: 'function',
-  },
-  {
-    inputs: [{ internalType: 'address', name: 'account', type: 'address' }],
-    name: 'OwnableUnauthorizedAccount',
-    type: 'error',
-  },
-  {
-    anonymous: false,
-    inputs: [
-      { indexed: true, internalType: 'address', name: 'from', type: 'address' },
-      { indexed: true, internalType: 'address', name: 'to', type: 'address' },
-      { indexed: false, internalType: 'uint256', name: 'value', type: 'uint256' },
-    ],
-    name: 'Transfer',
-    type: 'event',
-  },
-];
+export function getPreferredTargetChainId() {
+  return EXPECTED_CHAIN_ID || hardhat.id;
+}

@@ -1,6 +1,6 @@
-import { CheckCircle2, Clock, Loader2, X, XCircle } from 'lucide-react';
+import { ArrowUpRight, CheckCircle2, Clock, Loader2, X, XCircle } from 'lucide-react';
 
-export function TransactionStatus({ txState, onReset }) {
+export function TransactionStatus({ txState, blockExplorerUrl, onReset }) {
   const { status, hash, blockNumber, message } = txState;
 
   if (status === 'idle') {
@@ -55,9 +55,22 @@ export function TransactionStatus({ txState, onReset }) {
         <div className="tx-details">
           <div className="meta-row">
             <span className="meta-key">Tx Hash</span>
-            <code className="meta-val" title={hash}>
-              {hash}
-            </code>
+            {blockExplorerUrl ? (
+              <a
+                className="meta-link"
+                href={`${blockExplorerUrl}/tx/${hash}`}
+                target="_blank"
+                rel="noreferrer"
+                title={hash}
+              >
+                <code>{hash}</code>
+                <ArrowUpRight size={12} />
+              </a>
+            ) : (
+              <code className="meta-val" title={hash}>
+                {hash}
+              </code>
+            )}
           </div>
           {blockNumber !== null && (
             <div className="meta-row">

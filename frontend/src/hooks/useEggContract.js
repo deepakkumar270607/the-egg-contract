@@ -1,9 +1,21 @@
 import { useCallback, useEffect, useState } from 'react';
-import { createPublicClient, createWalletClient, custom, formatEther } from 'viem';
 import {
-  DEFAULT_CONTRACT_ADDRESS,
+  createPublicClient,
+  createWalletClient,
+  custom,
+  formatUnits,
+  http,
+} from 'viem';
+import {
+  BLOCK_EXPLORER_URL,
+  EXPECTED_CHAIN_ID,
+  RPC_URL,
   THE_EGG_ABI,
   getChainConfig,
+  getPreferredTargetChainId,
+  isSupportedChain,
+  isValidContractAddress,
+  resolveContractAddress,
 } from '../config/contract';
 
 const INITIAL_TX_STATE = {
@@ -13,19 +25,50 @@ const INITIAL_TX_STATE = {
   message: '',
 };
 
+const EMPTY_TOKEN_DATA = {
+  name: 'THE EGG',
+  symbol: 'EGG',
+  decimals: 18,
+  balance: null,
+  totalSupply: null,
+  maxEggs: null,
+  owner: null,
+};
+
 function parseContractError(err) {
   const raw = err?.shortMessage || err?.message || 'Transaction failed.';
-  if (raw.includes('User rejected') || err?.code === 4001) {
+  const lower = raw.toLowerCase();
+
+  if (err?.code === 4001 || lower.includes('user rejected') || lower.includes('user denied')) {
     return 'Transaction rejected in MetaMask.';
+  }
+  if (
+    lower.includes('insufficient funds') ||
+    lower.includes('exceeds the balance') ||
+    lower.includes('intrinsic gas')
+  ) {
+    return 'Insufficient native balance to cover gas fees.';
   }
   if (raw.includes('Only 6 eggs allowed')) {
     return 'Maximum supply of 6 EGG has already been reached.';
   }
   if (raw.includes('OwnableUnauthorizedAccount')) {
-    return 'Only the contract owner can mint EGG tokens.';
+    return 'Unauthorized: Only the contract owner can mint EGG tokens.';
   }
-  if (raw.includes('returned no data') || raw.includes('0x')) {
-    return 'Contract not found on the selected network. Verify the network and contract address.';
+  if (
+    lower.includes('returned no data') ||
+    lower.includes('contract function') ||
+    lower.includes('0x')
+  ) {
+    return 'THE_EGG contract not found at the configured address on this network.';
+  }
+  if (
+    lower.includes('failed to fetch') ||
+    lower.includes('network error') ||
+    lower.includes('timeout') ||
+    err?.code === -32603
+  ) {
+    return 'RPC connection error. Check your network or RPC endpoint and try again.';
   }
   return raw;
 }
@@ -34,21 +77,29 @@ export function useEggContract() {
   const [account, setAccount] = useState(null);
   const [chainId, setChainId] = useState(null);
   const [isConnecting, setIsConnecting] = useState(false);
+  const [isSwitchingNetwork, setIsSwitchingNetwork] = useState(false);
   const [isLoadingData, setIsLoadingData] = useState(false);
   const [error, setError] = useState(null);
-
-  const [tokenData, setTokenData] = useState({
-    balance: null,
-    totalSupply: null,
-    maxEggs: null,
-    owner: null,
-    symbol: 'EGG',
-  });
-
+  const [tokenData, setTokenData] = useState(EMPTY_TOKEN_DATA);
   const [txState, setTxState] = useState(INITIAL_TX_STATE);
 
   const hasMetaMask =
     typeof window !== 'undefined' && Boolean(window.ethereum);
+
+  const contractAddress = resolveContractAddress(chainId);
+  const hasValidAddress = isValidContractAddress(contractAddress);
+  const networkSupported = chainId ? isSupportedChain(chainId) : true;
+  const targetChainId = getPreferredTargetChainId();
+
+  const buildPublicClient = useCallback((activeChainId) => {
+    const chain = getChainConfig(activeChainId);
+    const transport =
+      RPC_URL && activeChainId === targetChainId
+        ? http(RPC_URL)
+        : custom(window.ethereum);
+
+    return createPublicClient({ chain, transport });
+  }, [targetChainId]);
 
   const fetchContractData = useCallback(
     async (activeAccount, activeChainId) => {
@@ -56,66 +107,88 @@ export function useEggContract() {
         return;
       }
 
+      if (!isSupportedChain(activeChainId)) {
+        setTokenData(EMPTY_TOKEN_DATA);
+        setError(
+          EXPECTED_CHAIN_ID
+            ? `Unsupported network (Chain ${activeChainId}). Please switch to Chain ${EXPECTED_CHAIN_ID}.`
+            : `Unsupported network (Chain ${activeChainId}). Switch to Hardhat (31337) or Sepolia (11155111).`
+        );
+        return;
+      }
+
+      const activeAddress = resolveContractAddress(activeChainId);
+      if (!isValidContractAddress(activeAddress)) {
+        setTokenData(EMPTY_TOKEN_DATA);
+        setError(
+          'Contract address is not configured. Set VITE_CONTRACT_ADDRESS in frontend/.env.'
+        );
+        return;
+      }
+
       setIsLoadingData(true);
       setError(null);
 
       try {
-        const chain = getChainConfig(activeChainId);
-        const publicClient = createPublicClient({
-          chain,
-          transport: custom(window.ethereum),
-        });
+        const publicClient = buildPublicClient(activeChainId);
 
-        const [balance, totalSupply, maxEggs, owner, symbol] = await Promise.all([
-          publicClient.readContract({
-            address: DEFAULT_CONTRACT_ADDRESS,
-            abi: THE_EGG_ABI,
-            functionName: 'balanceOf',
-            args: [activeAccount],
-          }),
-          publicClient.readContract({
-            address: DEFAULT_CONTRACT_ADDRESS,
-            abi: THE_EGG_ABI,
-            functionName: 'totalSupply',
-          }),
-          publicClient.readContract({
-            address: DEFAULT_CONTRACT_ADDRESS,
-            abi: THE_EGG_ABI,
-            functionName: 'MAX_EGGS',
-          }),
-          publicClient.readContract({
-            address: DEFAULT_CONTRACT_ADDRESS,
-            abi: THE_EGG_ABI,
-            functionName: 'owner',
-          }),
-          publicClient.readContract({
-            address: DEFAULT_CONTRACT_ADDRESS,
-            abi: THE_EGG_ABI,
-            functionName: 'symbol',
-          }),
-        ]);
+        const [name, symbol, decimals, balance, totalSupply, maxEggs, owner] =
+          await Promise.all([
+            publicClient.readContract({
+              address: activeAddress,
+              abi: THE_EGG_ABI,
+              functionName: 'name',
+            }),
+            publicClient.readContract({
+              address: activeAddress,
+              abi: THE_EGG_ABI,
+              functionName: 'symbol',
+            }),
+            publicClient.readContract({
+              address: activeAddress,
+              abi: THE_EGG_ABI,
+              functionName: 'decimals',
+            }),
+            publicClient.readContract({
+              address: activeAddress,
+              abi: THE_EGG_ABI,
+              functionName: 'balanceOf',
+              args: [activeAccount],
+            }),
+            publicClient.readContract({
+              address: activeAddress,
+              abi: THE_EGG_ABI,
+              functionName: 'totalSupply',
+            }),
+            publicClient.readContract({
+              address: activeAddress,
+              abi: THE_EGG_ABI,
+              functionName: 'MAX_EGGS',
+            }),
+            publicClient.readContract({
+              address: activeAddress,
+              abi: THE_EGG_ABI,
+              functionName: 'owner',
+            }),
+          ]);
 
         setTokenData({
+          name,
+          symbol,
+          decimals: Number(decimals),
           balance,
           totalSupply,
           maxEggs,
           owner,
-          symbol,
         });
       } catch (err) {
-        setTokenData({
-          balance: null,
-          totalSupply: null,
-          maxEggs: null,
-          owner: null,
-          symbol: 'EGG',
-        });
+        setTokenData(EMPTY_TOKEN_DATA);
         setError(parseContractError(err));
       } finally {
         setIsLoadingData(false);
       }
     },
-    []
+    [buildPublicClient]
   );
 
   const connectWallet = useCallback(async () => {
@@ -151,18 +224,29 @@ export function useEggContract() {
     }
   }, [fetchContractData]);
 
+  const switchNetwork = useCallback(async (desiredChainId = targetChainId) => {
+    if (!window.ethereum) return;
+    setIsSwitchingNetwork(true);
+    setError(null);
+
+    try {
+      await window.ethereum.request({
+        method: 'wallet_switchEthereumChain',
+        params: [{ chainId: `0x${desiredChainId.toString(16)}` }],
+      });
+    } catch (err) {
+      setError(parseContractError(err));
+    } finally {
+      setIsSwitchingNetwork(false);
+    }
+  }, [targetChainId]);
+
   const disconnectWallet = useCallback(() => {
     setAccount(null);
     setChainId(null);
     setError(null);
     setTxState(INITIAL_TX_STATE);
-    setTokenData({
-      balance: null,
-      totalSupply: null,
-      maxEggs: null,
-      owner: null,
-      symbol: 'EGG',
-    });
+    setTokenData(EMPTY_TOKEN_DATA);
   }, []);
 
   const refreshData = useCallback(() => {
@@ -172,8 +256,32 @@ export function useEggContract() {
   }, [account, chainId, fetchContractData]);
 
   const mintEgg = useCallback(async () => {
+    // 1. Verify wallet connection
     if (!window.ethereum || !account || !chainId) {
       setError('Connect your MetaMask wallet before minting.');
+      return;
+    }
+
+    // 2. Verify correct blockchain network
+    if (!isSupportedChain(chainId)) {
+      setError('Wrong network. Switch to a supported network before minting.');
+      return;
+    }
+
+    // 3. Verify contract address
+    const activeAddress = resolveContractAddress(chainId);
+    if (!isValidContractAddress(activeAddress)) {
+      setError('Contract address is missing or invalid.');
+      return;
+    }
+
+    // 4. Check available supply
+    if (
+      tokenData.maxEggs !== null &&
+      tokenData.totalSupply !== null &&
+      tokenData.totalSupply >= tokenData.maxEggs
+    ) {
+      setError('Maximum supply of 6 EGG has already been reached.');
       return;
     }
 
@@ -187,16 +295,16 @@ export function useEggContract() {
 
     try {
       const chain = getChainConfig(chainId);
-      const transport = custom(window.ethereum);
-      const publicClient = createPublicClient({ chain, transport });
+      const publicClient = buildPublicClient(chainId);
       const walletClient = createWalletClient({
         account,
         chain,
-        transport,
+        transport: custom(window.ethereum),
       });
 
+      // 5. Submit mintEgg() through the connected wallet
       const { request } = await publicClient.simulateContract({
-        address: DEFAULT_CONTRACT_ADDRESS,
+        address: activeAddress,
         abi: THE_EGG_ABI,
         functionName: 'mintEgg',
         account,
@@ -204,6 +312,7 @@ export function useEggContract() {
 
       const hash = await walletClient.writeContract(request);
 
+      // 6. Display pending transaction status
       setTxState({
         status: 'pending',
         hash,
@@ -211,8 +320,10 @@ export function useEggContract() {
         message: 'Transaction submitted. Waiting for confirmation...',
       });
 
+      // 7. Wait for transaction receipt
       const receipt = await publicClient.waitForTransactionReceipt({ hash });
 
+      // 8. Display success only after confirmation
       if (receipt.status === 'success') {
         setTxState({
           status: 'confirmed',
@@ -220,6 +331,7 @@ export function useEggContract() {
           blockNumber: receipt.blockNumber,
           message: 'Successfully minted 1 EGG.',
         });
+        // 9. Refresh token balance and total supply
         await fetchContractData(account, chainId);
       } else {
         setTxState({
@@ -239,7 +351,7 @@ export function useEggContract() {
         message,
       });
     }
-  }, [account, chainId, fetchContractData]);
+  }, [account, chainId, tokenData.maxEggs, tokenData.totalSupply, buildPublicClient, fetchContractData]);
 
   useEffect(() => {
     if (!window.ethereum) return;
@@ -274,13 +386,8 @@ export function useEggContract() {
       setAccount(nextAccount);
       setTxState(INITIAL_TX_STATE);
       if (!nextAccount) {
-        setTokenData({
-          balance: null,
-          totalSupply: null,
-          maxEggs: null,
-          owner: null,
-          symbol: 'EGG',
-        });
+        setTokenData(EMPTY_TOKEN_DATA);
+        setError(null);
       } else if (chainId) {
         fetchContractData(nextAccount, chainId);
       }
@@ -306,12 +413,15 @@ export function useEggContract() {
     };
   }, [account, chainId, fetchContractData]);
 
+  const decimals = tokenData.decimals ?? 18;
   const formattedBalance =
-    tokenData.balance !== null ? formatEther(tokenData.balance) : null;
+    tokenData.balance !== null ? formatUnits(tokenData.balance, decimals) : null;
   const formattedTotalSupply =
-    tokenData.totalSupply !== null ? formatEther(tokenData.totalSupply) : null;
+    tokenData.totalSupply !== null
+      ? formatUnits(tokenData.totalSupply, decimals)
+      : null;
   const formattedMaxEggs =
-    tokenData.maxEggs !== null ? formatEther(tokenData.maxEggs) : '6';
+    tokenData.maxEggs !== null ? formatUnits(tokenData.maxEggs, decimals) : '6';
 
   const remainingSupply =
     tokenData.maxEggs !== null && tokenData.totalSupply !== null
@@ -320,7 +430,7 @@ export function useEggContract() {
 
   const formattedRemaining =
     remainingSupply !== null
-      ? formatEther(remainingSupply > 0n ? remainingSupply : 0n)
+      ? formatUnits(remainingSupply > 0n ? remainingSupply : 0n, decimals)
       : null;
 
   const isOwner =
@@ -332,8 +442,13 @@ export function useEggContract() {
     account,
     chainId,
     chainName: getChainConfig(chainId)?.name || null,
-    contractAddress: DEFAULT_CONTRACT_ADDRESS,
+    networkSupported,
+    targetChainId,
+    contractAddress,
+    hasValidAddress,
+    blockExplorerUrl: BLOCK_EXPLORER_URL,
     isConnecting,
+    isSwitchingNetwork,
     isLoadingData,
     error,
     clearError: () => setError(null),
@@ -349,6 +464,7 @@ export function useEggContract() {
     txState,
     resetTxState: () => setTxState(INITIAL_TX_STATE),
     connectWallet,
+    switchNetwork,
     disconnectWallet,
     refreshData,
     mintEgg,

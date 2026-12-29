@@ -1,15 +1,21 @@
-import { ArrowUpRight, Loader2, Lock, Wallet } from 'lucide-react';
+import { ArrowUpRight, Loader2, Lock, RefreshCw, Wallet } from 'lucide-react';
 
 export function MintCard({
   hasMetaMask,
   account,
+  networkSupported,
+  targetChainId,
   contractAddress,
+  hasValidAddress,
+  blockExplorerUrl,
   isOwner,
   isLoadingData,
   isConnecting,
+  isSwitchingNetwork,
   tokenData,
   txStatus,
   onConnect,
+  onSwitchNetwork,
   onMint,
 }) {
   const isBusy = txStatus === 'submitting' || txStatus === 'pending';
@@ -18,6 +24,8 @@ export function MintCard({
 
   const canMint =
     Boolean(account) &&
+    networkSupported &&
+    hasValidAddress &&
     !isBusy &&
     !isLoadingData &&
     !isSoldOut &&
@@ -31,6 +39,8 @@ export function MintCard({
     buttonLabel = 'Minting 1 EGG...';
   } else if (isSoldOut) {
     buttonLabel = 'Max Supply Reached';
+  } else if (account && tokenData.owner && !isOwner) {
+    buttonLabel = 'Unauthorized (Owner Only)';
   }
 
   return (
@@ -38,36 +48,63 @@ export function MintCard({
       <div className="mint-card-header">
         <div>
           <span className="eyebrow">MINTING</span>
-          <h2 className="card-title">Mint 1 EGG</h2>
+          <h2 className="card-title">Mint 1 {tokenData.symbol || 'EGG'}</h2>
         </div>
-        <span className="badge-outline">1 EGG / TX</span>
+        <span className="badge-outline">
+          1 {tokenData.symbol || 'EGG'} / TX
+        </span>
       </div>
 
       <p className="mint-description">
-        Execute <code>mintEgg()</code> on the <code>THE_EGG</code> contract.
-        Each mint issues 1 EGG (10¹⁸ wei) up to the fixed 6 EGG cap.
+        Execute <code>mintEgg()</code> on <code>{tokenData.name || 'THE EGG'}</code>{' '}
+        ({tokenData.decimals} decimals). Each mint issues 1 EGG up to the fixed{' '}
+        {tokenData.formattedMaxEggs} EGG cap.
       </p>
 
       <div className="contract-meta">
         <div className="meta-row">
           <span className="meta-key">Contract</span>
-          <code className="meta-val" title={contractAddress}>
-            {contractAddress}
-          </code>
+          {hasValidAddress && blockExplorerUrl ? (
+            <a
+              className="meta-link"
+              href={`${blockExplorerUrl}/address/${contractAddress}`}
+              target="_blank"
+              rel="noreferrer"
+              title={contractAddress}
+            >
+              <code>{contractAddress}</code>
+              <ArrowUpRight size={12} />
+            </a>
+          ) : (
+            <code className="meta-val" title={contractAddress || 'Not configured'}>
+              {contractAddress || 'Not configured'}
+            </code>
+          )}
         </div>
         <div className="meta-row">
           <span className="meta-key">Access</span>
           <span className="meta-val">
             {!account
               ? 'Owner only (connect wallet)'
-              : isLoadingData && !tokenData.owner
-                ? 'Verifying owner...'
-                : isOwner
-                  ? 'Owner verified'
-                  : 'Owner only — connected wallet is not owner'}
+              : !networkSupported
+                ? 'Unsupported network'
+                : isLoadingData && !tokenData.owner
+                  ? 'Verifying owner...'
+                  : isOwner
+                    ? 'Owner verified'
+                    : 'Unauthorized — connected wallet is not contract owner'}
           </span>
         </div>
       </div>
+
+      {account && networkSupported && tokenData.owner && !isOwner && (
+        <div className="unauthorized-note" role="status">
+          <Lock size={14} />
+          <span>
+            Unauthorized: Only the contract owner can mint EGG tokens.
+          </span>
+        </div>
+      )}
 
       {!hasMetaMask ? (
         <a
@@ -88,6 +125,20 @@ export function MintCard({
         >
           <Wallet size={15} />
           <span>{isConnecting ? 'Connecting...' : 'Connect Wallet to Mint'}</span>
+        </button>
+      ) : !networkSupported ? (
+        <button
+          type="button"
+          className="btn-primary btn-full"
+          onClick={() => onSwitchNetwork(targetChainId)}
+          disabled={isSwitchingNetwork}
+        >
+          <RefreshCw size={15} className={isSwitchingNetwork ? 'spin' : undefined} />
+          <span>
+            {isSwitchingNetwork
+              ? 'Switching Network...'
+              : `Switch to Chain ${targetChainId}`}
+          </span>
         </button>
       ) : (
         <button
